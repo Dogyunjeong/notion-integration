@@ -1,0 +1,33 @@
+{
+  "name": "notion-analytics",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Sync Google Analytics 4 product metrics into a Notion database for native charting.",
+  "scripts": {
+    "dev": "tsx watch src/main.ts",
+    "start": "tsx src/main.ts",
+    "setup": "tsx scripts/setup-notion-databases.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "@google-analytics/data": "^6.0.0",
+    "@notionhq/client": "^5.22.0",
+    "bluebird": "^3.7.2",
+    "dotenv": "^17.4.2",
+    "express": "^5.2.1",
+    "node-cron": "^4.2.1"
+  },
+  "devDependencies": {
+    "@types/bluebird": "^3.5.42",
+    "@types/express": "^5.0.6",
+    "@types/node": "^25.9.1",
+    "tsx": "^4.22.3",
+    "typescript": "^6.0.3",
+    "vitest": "^4.1.7"
+  }
+}

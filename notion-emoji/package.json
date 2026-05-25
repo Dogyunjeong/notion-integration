@@ -1,0 +1,24 @@
+{
+  "name": "notion-emoji",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Notion integration: type /icon-gen or /img-gen in a page to generate and attach an AI image.",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "dev": "tsx watch src/server.ts",
+    "start": "node --import tsx src/server.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "fastify": "^4.28.1",
+    "openai": "^4.67.3"
+  },
+  "devDependencies": {
+    "tsx": "^4.19.1",
+    "typescript": "^5.6.2",
+    "@types/node": "^20.16.10"
+  }
+}

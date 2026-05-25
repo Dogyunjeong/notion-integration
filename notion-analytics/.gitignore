@@ -1,0 +1,12 @@
+node_modules/
+dist/
+
+# Secrets — never commit
+.env
+.env.local
+secrets/
+*-service-account.json
+
+# Logs / OS
+*.log
+.DS_Store
