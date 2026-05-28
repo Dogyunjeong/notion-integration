@@ -11,7 +11,6 @@ import {
   getConnectionStatus,
   InvalidNotionTokenError,
   saveNotionConnection,
-  setConnectionWebhookSecret,
   verifyNotionConnection,
 } from '@/lib/notion/connection';
 import type { Product } from '@/models/types';
@@ -73,28 +72,6 @@ export function verifyHandler(product: Product) {
     } catch (error) {
       if (error instanceof InvalidNotionTokenError) {
         return NextResponse.json({ ok: false, error: error.message });
-      }
-      throw error;
-    }
-  };
-}
-
-export function webhookSecretHandler(product: Product) {
-  return async function POST(req: Request) {
-    const auth = await authUserId();
-    if ('response' in auth) return auth.response;
-
-    const secret = await readField(req, 'webhookSecret');
-    if (!secret) {
-      return NextResponse.json({ error: 'Webhook secret is required.' }, { status: 400 });
-    }
-
-    try {
-      await setConnectionWebhookSecret(auth.userId, product, secret);
-      return NextResponse.json({ ok: true });
-    } catch (error) {
-      if (error instanceof InvalidNotionTokenError) {
-        return NextResponse.json({ error: error.message }, { status: 400 });
       }
       throw error;
     }

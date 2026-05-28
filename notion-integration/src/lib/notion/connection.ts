@@ -115,21 +115,6 @@ export async function verifyNotionConnection(
   return { workspaceName: info.workspaceName, botName: info.botName };
 }
 
-export async function setConnectionWebhookSecret(
-  userId: ObjectId,
-  product: Product,
-  secret: string,
-): Promise<void> {
-  const connections = await notionConnectionsCollection();
-  const result = await connections.updateOne(
-    { userId, product },
-    { $set: { webhookSecret: encryptSecret(secret), updatedAt: new Date() } },
-  );
-  if (result.matchedCount === 0) {
-    throw new InvalidNotionTokenError('Connect Notion before saving a webhook secret.');
-  }
-}
-
 export async function disconnectNotion(userId: ObjectId, product: Product): Promise<void> {
   const connections = await notionConnectionsCollection();
   await connections.deleteOne({ userId, product });
@@ -139,8 +124,10 @@ export interface ConnectionStatus {
   connected: boolean;
   workspaceName: string | null;
   hasWebhookSecret: boolean;
+  /** The verification token Notion delivered (copyable to paste into Notion's Verify form). */
+  webhookSecret: string | null;
+  webhookSecretReceivedAt: string | null;
   lastWebhookAt: string | null;
-  pendingVerificationToken: string | null;
   /** Full public webhook URL to paste into the Notion integration. */
   webhookUrl: string;
 }
@@ -158,13 +145,15 @@ export async function getConnectionStatus(
 
   const handshakes = await webhookHandshakesCollection();
   const handshake = await handshakes.findOne({ _id: product });
+  const webhookSecret = handshake ? decryptSecret(handshake.verificationToken) : null;
 
   return {
     connected: conn !== null,
     workspaceName: conn?.workspaceName ?? null,
-    hasWebhookSecret: Boolean(conn?.webhookSecret),
+    hasWebhookSecret: webhookSecret !== null,
+    webhookSecret,
+    webhookSecretReceivedAt: handshake ? handshake.receivedAt.toISOString() : null,
     lastWebhookAt: conn?.lastWebhookAt ? conn.lastWebhookAt.toISOString() : null,
-    pendingVerificationToken: handshake ? decryptSecret(handshake.verificationToken) : null,
     webhookUrl: webhookUrlFor(product),
   };
 }
@@ -184,11 +173,18 @@ export async function recordWebhookReceived(connectionId: ObjectId): Promise<voi
   await connections.updateOne({ _id: connectionId }, { $set: { lastWebhookAt: new Date() } });
 }
 
-export async function savePendingVerificationToken(product: Product, token: string): Promise<void> {
+/** Stored only when Notion delivers the handshake — never set manually. */
+export async function saveWebhookSecret(product: Product, token: string): Promise<void> {
   const handshakes = await webhookHandshakesCollection();
   await handshakes.updateOne(
     { _id: product },
     { $set: { verificationToken: encryptSecret(token), receivedAt: new Date() } },
     { upsert: true },
   );
+}
+
+export async function getWebhookSecret(product: Product): Promise<string | undefined> {
+  const handshakes = await webhookHandshakesCollection();
+  const handshake = await handshakes.findOne({ _id: product });
+  return handshake ? decryptSecret(handshake.verificationToken) : undefined;
 }

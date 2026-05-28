@@ -1,19 +1,14 @@
 /**
- * Creates the two Notion databases (each with a data source) the analytics sync
- * writes to, under a parent page the user has shared with the integration. Ported
- * from the original setup-notion-databases script, but it returns the ids instead
- * of printing them so the API route can store them on the user's analyticsConfig.
+ * Creates the Notion metrics database (with a data source) the analytics sync
+ * writes to, under a parent page the user has shared with the integration.
+ * Returns the ids so the API route can store them on the user's analyticsConfig.
+ * The control panel lives in the app (MongoDB + dashboard), not in Notion.
  */
 import type { Client } from '@notionhq/client';
 
 import { createNotionSdkClient } from '@/lib/notion/sdkClient';
 
 import { buildMetricsDatabaseProperties } from './metrics-schema';
-import {
-  CONTROL_PROPERTY,
-  CONTROL_ROW_NAME,
-  buildControlDatabaseProperties,
-} from './control-panel-schema';
 
 type CreateDatabaseParams = Parameters<Client['databases']['create']>[0];
 type InitialDataSourceProperties = NonNullable<CreateDatabaseParams['initial_data_source']>['properties'];
@@ -23,10 +18,14 @@ interface CreatedDatabase {
   readonly dataSourceId: string;
 }
 
+export interface AnalyticsDatabaseNames {
+  readonly metricsDbName: string;
+}
+
 export interface AnalyticsDatabaseIds {
   readonly metricsDataSourceId: string;
-  readonly controlDataSourceId: string;
-  readonly controlPageId?: string;
+  readonly metricsDatabaseId: string;
+  readonly metricsDbName: string;
 }
 
 const createDatabaseWithDataSource = async (
@@ -54,45 +53,23 @@ const createDatabaseWithDataSource = async (
   return { databaseId: database.id, dataSourceId: dataSource.id };
 };
 
-const seedControlRow = async (notion: Client, controlDataSourceId: string): Promise<string | undefined> => {
-  const page = await notion.pages.create({
-    parent: { type: 'data_source_id', data_source_id: controlDataSourceId },
-    properties: {
-      [CONTROL_PROPERTY.name]: { title: [{ text: { content: CONTROL_ROW_NAME } }] },
-      [CONTROL_PROPERTY.runSyncNow]: { checkbox: false },
-      [CONTROL_PROPERTY.status]: { rich_text: [{ text: { content: 'Not synced yet' } }] },
-    },
-  });
-
-  return page.id;
-};
-
 export const setupAnalyticsDatabases = async (
   notionToken: string,
   parentPageId: string,
+  names: AnalyticsDatabaseNames,
 ): Promise<AnalyticsDatabaseIds> => {
   const notion = createNotionSdkClient(notionToken);
 
   const metrics = await createDatabaseWithDataSource(
     notion,
     parentPageId,
-    'Product Metrics',
+    names.metricsDbName,
     buildMetricsDatabaseProperties() as InitialDataSourceProperties,
   );
 
-  const control = await createDatabaseWithDataSource(
-    notion,
-    parentPageId,
-    'Analytics Control Panel',
-    buildControlDatabaseProperties() as InitialDataSourceProperties,
-  );
-
-  // Seed the single control row the webhook listens to.
-  const controlPageId = await seedControlRow(notion, control.dataSourceId);
-
   return {
     metricsDataSourceId: metrics.dataSourceId,
-    controlDataSourceId: control.dataSourceId,
-    controlPageId,
+    metricsDatabaseId: metrics.databaseId,
+    metricsDbName: names.metricsDbName,
   };
 };

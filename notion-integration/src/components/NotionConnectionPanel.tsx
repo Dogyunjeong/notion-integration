@@ -8,12 +8,14 @@ interface Status {
   connected: boolean;
   workspaceName: string | null;
   hasWebhookSecret: boolean;
+  webhookSecret: string | null;
+  webhookSecretReceivedAt: string | null;
   lastWebhookAt: string | null;
-  pendingVerificationToken: string | null;
   webhookUrl: string;
 }
 
 type Notice = { kind: 'success' | 'error'; text: string };
+type CopyKey = 'url' | 'secret';
 
 // Notion webhook event types each product must subscribe to.
 const WEBHOOK_EVENTS: Record<'emoji' | 'analytics', string[]> = {
@@ -25,28 +27,20 @@ interface Props {
   product: 'emoji' | 'analytics';
   /** When true, render without the outer card (for embedding in a step card). */
   bare?: boolean;
-  /** Called after a successful connect/disconnect/secret change. */
+  /** When false, hide the Webhook section (e.g. analytics has no webhook). */
+  webhook?: boolean;
+  /** Called after a successful connect/disconnect. */
   onChange?: () => void;
 }
 
-export function NotionConnectionPanel({ product, bare = false, onChange }: Props) {
+export function NotionConnectionPanel({ product, bare = false, webhook = true, onChange }: Props) {
   const base = `/api/${product}/connection`;
   const [status, setStatus] = useState<Status | null>(null);
   const [token, setToken] = useState('');
-  const [webhookSecret, setWebhookSecret] = useState('');
   const [notice, setNotice] = useState<Notice | null>(null);
   const [busy, setBusy] = useState(false);
-  const [copied, setCopied] = useState(false);
-
-  async function copyWebhookUrl(url: string) {
-    try {
-      await navigator.clipboard.writeText(url);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1500);
-    } catch {
-      setNotice({ kind: 'error', text: 'Could not copy — copy it manually.' });
-    }
-  }
+  const [copied, setCopied] = useState<CopyKey | null>(null);
+  const [polling, setPolling] = useState(false);
 
   const load = useCallback(async () => {
     const res = await fetch(base);
@@ -58,6 +52,34 @@ export function NotionConnectionPanel({ product, bare = false, onChange }: Props
   useEffect(() => {
     void load();
   }, [load]);
+
+  // Once the user copies the webhook URL (about to paste it into Notion), poll
+  // until Notion's handshake delivers the verification token — then stop.
+  useEffect(() => {
+    if (!polling) {
+      return;
+    }
+    if (status?.webhookSecret) {
+      setPolling(false);
+      return;
+    }
+    const interval = setInterval(() => void load(), 2500);
+    const stop = setTimeout(() => setPolling(false), 60_000);
+    return () => {
+      clearInterval(interval);
+      clearTimeout(stop);
+    };
+  }, [polling, status?.webhookSecret, load]);
+
+  async function copyText(text: string, key: CopyKey) {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(key);
+      setTimeout(() => setCopied(null), 1500);
+    } catch {
+      setNotice({ kind: 'error', text: 'Could not copy — copy it manually.' });
+    }
+  }
 
   async function call(
     url: string,
@@ -111,27 +133,14 @@ export function NotionConnectionPanel({ product, bare = false, onChange }: Props
     }
   }
 
-  async function saveWebhookSecret() {
-    const data = await call(
-      `${base}/webhook-secret`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ webhookSecret }),
-      },
-      'Webhook secret saved.',
-    );
-    if (data) {
-      setWebhookSecret('');
-    }
-  }
-
   const wrap = (children: ReactNode) =>
     bare ? <>{children}</> : <div className="card">{children}</div>;
 
   if (!status) {
     return wrap(<p className="muted">Loading connection…</p>);
   }
+
+  const capturedSecret = status.webhookSecret;
 
   return wrap(
     <>
@@ -181,11 +190,14 @@ export function NotionConnectionPanel({ product, bare = false, onChange }: Props
         </>
       )}
 
-      <div className="section">
+      {webhook ? (
+        <div className="section">
         <h3 style={{ margin: '0 0 8px' }}>Webhook</h3>
 
         <div className="field">
-          <label htmlFor={`${product}-webhook-url`}>Webhook URL (add this in your Notion integration)</label>
+          <label htmlFor={`${product}-webhook-url`}>
+            Webhook URL (add this in your Notion integration)
+          </label>
           <div className="row">
             <input
               id={`${product}-webhook-url`}
@@ -194,8 +206,14 @@ export function NotionConnectionPanel({ product, bare = false, onChange }: Props
               value={status.webhookUrl}
               onFocus={(e) => e.currentTarget.select()}
             />
-            <button className="btn secondary" onClick={() => void copyWebhookUrl(status.webhookUrl)}>
-              {copied ? 'Copied!' : 'Copy'}
+            <button
+              className="btn secondary"
+              onClick={() => {
+                void copyText(status.webhookUrl, 'url');
+                setPolling(true);
+              }}
+            >
+              {copied === 'url' ? 'Copied!' : 'Copy'}
             </button>
           </div>
         </div>
@@ -205,9 +223,9 @@ export function NotionConnectionPanel({ product, bare = false, onChange }: Props
         </p>
         <WebhookEventsGuide requiredEvents={WEBHOOK_EVENTS[product]} />
 
-        <div className="row" style={{ marginTop: 12 }}>
+        <div className="row" style={{ marginTop: 16 }}>
           <span className={status.hasWebhookSecret ? 'badge ok' : 'badge off'}>
-            {status.hasWebhookSecret ? 'Secret saved' : 'No secret'}
+            {status.hasWebhookSecret ? 'Secret captured' : 'Awaiting verification'}
           </span>
           <span className="muted">
             {status.lastWebhookAt
@@ -216,46 +234,42 @@ export function NotionConnectionPanel({ product, bare = false, onChange }: Props
           </span>
         </div>
 
-        {status.pendingVerificationToken ? (
-          <p className="muted" style={{ marginTop: 12 }}>
-            Verification token received from Notion — paste it into Notion&apos;s “Verify” form, then
-            save it here:
-            <br />
-            <code className="kbd">{status.pendingVerificationToken}</code>{' '}
-            <button
-              className="btn ghost"
-              onClick={() => setWebhookSecret(status.pendingVerificationToken ?? '')}
-            >
-              Use
-            </button>
-          </p>
+        {capturedSecret ? (
+          <div className="field" style={{ marginTop: 12 }}>
+            <label htmlFor={`${product}-webhook-secret`}>
+              Verification token (paste into Notion&apos;s “Verify” form)
+            </label>
+            <div className="row">
+              <input
+                id={`${product}-webhook-secret`}
+                className="input"
+                readOnly
+                value={capturedSecret}
+                onFocus={(e) => e.currentTarget.select()}
+              />
+              <button className="btn secondary" onClick={() => void copyText(capturedSecret, 'secret')}>
+                {copied === 'secret' ? 'Copied!' : 'Copy'}
+              </button>
+            </div>
+            {status.webhookSecretReceivedAt ? (
+              <span className="muted">
+                Received {new Date(status.webhookSecretReceivedAt).toLocaleString()}
+              </span>
+            ) : null}
+          </div>
         ) : (
-          <p className="muted" style={{ marginTop: 12 }}>
-            After adding the webhook in Notion, the verification token it sends will appear here to
-            save.
-          </p>
+          <div className="row" style={{ marginTop: 12 }}>
+            <span className="muted">
+              No verification token yet — add the webhook URL in Notion and it appears here
+              automatically.{polling ? ' Watching…' : ''}
+            </span>
+            <button className="btn ghost" onClick={() => void load()} disabled={busy}>
+              Load
+            </button>
+          </div>
         )}
-
-        <div className="field">
-          <label htmlFor={`${product}-webhook`}>Webhook secret</label>
-          <input
-            id={`${product}-webhook`}
-            className="input"
-            type="password"
-            value={webhookSecret}
-            onChange={(e) => setWebhookSecret(e.target.value)}
-            placeholder="Verification token from Notion"
-            autoComplete="off"
-          />
         </div>
-        <button
-          className="btn secondary"
-          onClick={saveWebhookSecret}
-          disabled={busy || !webhookSecret.trim()}
-        >
-          Save webhook secret
-        </button>
-      </div>
+      ) : null}
     </>,
   );
 }

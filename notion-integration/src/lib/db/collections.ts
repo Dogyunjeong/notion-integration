@@ -4,8 +4,9 @@ import { getDb } from '@/lib/db/mongo';
 import type {
   AnalyticsConfigDoc,
   AnalyticsSyncLockDoc,
+  AnalyticsSyncRunDoc,
   EmojiCommandClaimDoc,
-  EmojiConfigDoc,
+  EmojiGenerationDoc,
   GoogleConnectionDoc,
   NotionConnectionDoc,
   UserDoc,
@@ -32,12 +33,16 @@ export async function emojiCommandClaimsCollection(): Promise<Collection<EmojiCo
   return (await getDb()).collection<EmojiCommandClaimDoc>('emojiCommandClaims');
 }
 
+export async function emojiGenerationsCollection(): Promise<Collection<EmojiGenerationDoc>> {
+  return (await getDb()).collection<EmojiGenerationDoc>('emojiGenerations');
+}
+
 export async function analyticsSyncLocksCollection(): Promise<Collection<AnalyticsSyncLockDoc>> {
   return (await getDb()).collection<AnalyticsSyncLockDoc>('analyticsSyncLocks');
 }
 
-export async function emojiConfigCollection(): Promise<Collection<EmojiConfigDoc>> {
-  return (await getDb()).collection<EmojiConfigDoc>('emojiConfig');
+export async function analyticsSyncRunsCollection(): Promise<Collection<AnalyticsSyncRunDoc>> {
+  return (await getDb()).collection<AnalyticsSyncRunDoc>('analyticsSyncRuns');
 }
 
 export async function webhookHandshakesCollection(): Promise<Collection<WebhookHandshakeDoc>> {
@@ -68,6 +73,9 @@ export async function ensureIndexes(): Promise<void> {
 
   await db.collection('emojiCommandClaims').createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 });
   await db.collection('analyticsSyncLocks').createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 });
+
+  await db.collection('emojiGenerations').createIndex({ userId: 1, completedAt: -1 });
+  await db.collection('analyticsSyncRuns').createIndex({ userId: 1, completedAt: -1 });
 
   indexesEnsured = true;
 }

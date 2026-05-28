@@ -9,6 +9,10 @@ export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 const DEFAULT_SYNC_LOOKBACK_DAYS = 30;
+const DEFAULT_METRICS_DB_NAME = 'Product Metrics';
+
+const nameOrDefault = (value: unknown, fallback: string): string =>
+  typeof value === 'string' && value.trim() !== '' ? value.trim() : fallback;
 
 export async function POST(req: Request) {
   let userId;
@@ -23,16 +27,20 @@ export async function POST(req: Request) {
     throw error;
   }
 
-  const body = (await req.json().catch(() => null)) as { parentPageId?: unknown } | null;
+  const body = (await req.json().catch(() => null)) as
+    | { parentPageId?: unknown; metricsDbName?: unknown }
+    | null;
   const parentPageId = body?.parentPageId;
 
   if (typeof parentPageId !== 'string' || parentPageId.trim() === '') {
     return NextResponse.json({ error: 'A Notion parent page id is required.' }, { status: 400 });
   }
 
+  const metricsDbName = nameOrDefault(body?.metricsDbName, DEFAULT_METRICS_DB_NAME);
+
   try {
     const token = await requireAnalyticsNotionToken(userId);
-    const ids = await setupAnalyticsDatabases(token, parentPageId.trim());
+    const ids = await setupAnalyticsDatabases(token, parentPageId.trim(), { metricsDbName });
     const now = new Date();
     const analyticsConfigs = await analyticsConfigCollection();
 
@@ -41,8 +49,8 @@ export async function POST(req: Request) {
       {
         $set: {
           metricsDataSourceId: ids.metricsDataSourceId,
-          controlDataSourceId: ids.controlDataSourceId,
-          controlPageId: ids.controlPageId ?? null,
+          metricsDatabaseId: ids.metricsDatabaseId,
+          metricsDbName: ids.metricsDbName,
           syncLookbackDays: DEFAULT_SYNC_LOOKBACK_DAYS,
           updatedAt: now,
         },

@@ -1,12 +1,12 @@
 import { ObjectId } from 'mongodb';
 import Link from 'next/link';
 
+import { EmojiGenerationHistory } from '@/components/EmojiGenerationHistory';
 import { EmojiTestForm } from '@/components/EmojiTestForm';
 import { LogoutButton } from '@/components/LogoutButton';
 import { NotionConnectionPanel } from '@/components/NotionConnectionPanel';
 import { requireUserId } from '@/lib/auth/session';
 import { notionConnectionsCollection } from '@/lib/db/collections';
-import { getEmojiConfigStatus } from '@/lib/emoji/config';
 
 export const dynamic = 'force-dynamic';
 
@@ -24,7 +24,7 @@ const COMMANDS: { command: string; effect: string }[] = [
 
 export default async function EmojiPage() {
   const userId = await requireUserId();
-  const [connected, config] = await Promise.all([isConnected(userId), getEmojiConfigStatus()]);
+  const connected = await isConnected(userId);
 
   return (
     <>
@@ -41,21 +41,7 @@ export default async function EmojiPage() {
           Type a slash-command in any Notion page and get an AI-generated icon, image, or cover.
         </p>
 
-        <div className="card" style={{ marginTop: 24 }}>
-          <div className="row" style={{ justifyContent: 'space-between' }}>
-            <h2 style={{ margin: 0 }}>Setup</h2>
-            <Link className="btn ghost" href="/emoji/settings">
-              Manage settings
-            </Link>
-          </div>
-          <div className="row" style={{ marginTop: 12 }}>
-            <span className={config.hasOpenAiKey ? 'badge ok' : 'badge off'}>
-              OpenAI key {config.hasOpenAiKey ? 'set' : 'not set'}
-            </span>
-          </div>
-        </div>
-
-        <div style={{ marginTop: 20 }}>
+        <div style={{ marginTop: 24 }}>
           <NotionConnectionPanel product="emoji" />
         </div>
 
@@ -89,6 +75,8 @@ export default async function EmojiPage() {
             <EmojiTestForm />
           </div>
         ) : null}
+
+        <EmojiGenerationHistory />
       </div>
     </>
   );

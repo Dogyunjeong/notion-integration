@@ -22,7 +22,7 @@ const collectUserIdsWithConfig = async (): Promise<ObjectId[]> => {
 
 const syncOneUserSafely = async (userId: ObjectId): Promise<void> => {
   try {
-    const result = await syncAnalyticsForUser(userId);
+    const result = await syncAnalyticsForUser(userId, 'cron');
     console.log(
       `[cron] sync complete for ${userId.toHexString()}: ${result.syncedDayCount} day(s) — ` +
         `${result.createdCount} new, ${result.updatedCount} updated, ${result.unchangedCount} unchanged`,

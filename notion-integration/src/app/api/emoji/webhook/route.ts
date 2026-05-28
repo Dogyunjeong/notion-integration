@@ -1,11 +1,10 @@
 /**
  * POST /api/emoji/webhook — Notion events for the emoji product.
  *
- * The handshake (verification_token) arrives with no workspace_id, so we just
- * capture it for the UI. Real events route to a connection by workspace_id and
- * are verified with that connection's own webhook secret. We always ack 200 so
- * Notion doesn't retry events we can't act on, and process matched events in the
- * background.
+ * The handshake (verification_token) is captured as the integration's webhook
+ * secret. Real events are verified with that secret, then routed to a connection
+ * by workspace_id. We always ack 200 so Notion doesn't retry events we can't act
+ * on, and process matched events in the background.
  */
 import { NextResponse } from 'next/server';
 
@@ -13,8 +12,9 @@ import { decryptSecret } from '@/lib/crypto/secretBox';
 import { processPageCommands } from '@/lib/emoji/processPageCommands';
 import {
   findConnectionByWorkspace,
+  getWebhookSecret,
   recordWebhookReceived,
-  savePendingVerificationToken,
+  saveWebhookSecret,
 } from '@/lib/notion/connection';
 import { logVerificationToken, parseWebhookEvent } from '@/lib/notion/webhookEvents';
 import { verifyWebhookSignature } from '@/lib/notion/webhookSignature';
@@ -27,8 +27,19 @@ export async function POST(req: Request) {
   const body = parseWebhookEvent(raw);
 
   if (body.verification_token !== undefined) {
-    await savePendingVerificationToken('emoji', body.verification_token);
+    await saveWebhookSecret('emoji', body.verification_token);
     logVerificationToken('emoji', body.verification_token);
+    return NextResponse.json({ ok: true });
+  }
+
+  const secret = await getWebhookSecret('emoji');
+  if (!secret) {
+    return NextResponse.json({ ok: true });
+  }
+
+  const valid = verifyWebhookSignature(raw, req.headers.get('x-notion-signature') ?? undefined, secret);
+  if (!valid) {
+    console.warn('[emoji webhook] invalid signature; ignoring.');
     return NextResponse.json({ ok: true });
   }
 
@@ -37,17 +48,7 @@ export async function POST(req: Request) {
   }
 
   const conn = await findConnectionByWorkspace('emoji', body.workspace_id);
-  if (!conn || !conn.webhookSecret) {
-    return NextResponse.json({ ok: true });
-  }
-
-  const valid = verifyWebhookSignature(
-    raw,
-    req.headers.get('x-notion-signature') ?? undefined,
-    decryptSecret(conn.webhookSecret),
-  );
-  if (!valid) {
-    console.warn('[emoji webhook] invalid signature; ignoring.');
+  if (!conn) {
     return NextResponse.json({ ok: true });
   }
 

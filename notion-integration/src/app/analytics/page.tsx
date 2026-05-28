@@ -25,6 +25,9 @@ async function loadStatus(): Promise<AnalyticsStatus> {
     googleClientEmail: googleConnection?.clientEmail ?? null,
     ga4PropertyId: googleConnection?.ga4PropertyId ?? null,
     databasesSetUp: analyticsConfig !== null,
+    metricsDbName: analyticsConfig?.metricsDbName ?? null,
+    metricsDatabaseId: analyticsConfig?.metricsDatabaseId ?? null,
+    syncLookbackDays: analyticsConfig?.syncLookbackDays ?? null,
     lastSyncedAt: analyticsConfig?.lastSyncedAt?.toISOString() ?? null,
     lastSyncStatus: analyticsConfig?.lastSyncStatus ?? null,
   };

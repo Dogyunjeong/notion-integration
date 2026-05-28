@@ -15,11 +15,12 @@ import {
   notionConnectionsCollection,
 } from '@/lib/db/collections';
 import { createNotionSdkClient } from '@/lib/notion/sdkClient';
+import type { SyncTrigger } from '@/models/types';
 
 import { createAnalyticsDataClient } from './analyticsDataClient';
-import { findControlPanelPageId, writeSyncOutcome } from './control-panel';
 import { debugLog } from './debug-log';
 import { fetchActiveUsersByDate } from './fetch-active-users-report';
+import { recordSyncRun } from './syncHistory';
 import { acquireSyncLock, releaseSyncLock } from './syncLock';
 import { upsertMetricsRows } from './upsert-metrics-rows';
 
@@ -37,7 +38,6 @@ interface SyncDependencies {
   readonly notion: Client;
   readonly ga4PropertyId: string;
   readonly metricsDataSourceId: string;
-  readonly controlDataSourceId: string;
   readonly syncLookbackDays: number;
 }
 
@@ -83,25 +83,8 @@ const buildSyncDependencies = async (userId: ObjectId): Promise<SyncDependencies
     notion: createNotionSdkClient(decryptSecret(notionConnection.accessToken)),
     ga4PropertyId: googleConnection.ga4PropertyId,
     metricsDataSourceId: analyticsConfig.metricsDataSourceId,
-    controlDataSourceId: analyticsConfig.controlDataSourceId,
     syncLookbackDays: analyticsConfig.syncLookbackDays,
   };
-};
-
-// Best-effort: surface the outcome on the Notion control panel, but never let
-// that write mask the real result/error of the sync itself.
-const recordOutcomeOnControlPanel = async (
-  deps: SyncDependencies,
-  statusText: string,
-  syncedAt: string,
-): Promise<void> => {
-  const controlPageId = await findControlPanelPageId(deps.notion, deps.controlDataSourceId);
-
-  if (controlPageId === undefined) {
-    return;
-  }
-
-  await writeSyncOutcome(deps.notion, controlPageId, { statusText, syncedAt });
 };
 
 const persistSyncStatus = async (
@@ -122,7 +105,6 @@ const runSync = async (userId: ObjectId, deps: SyncDependencies): Promise<SyncRe
     ga4PropertyId: deps.ga4PropertyId,
     syncLookbackDays: deps.syncLookbackDays,
     metricsDataSourceId: deps.metricsDataSourceId,
-    controlDataSourceId: deps.controlDataSourceId,
   });
 
   const metricsRows = await fetchActiveUsersByDate(
@@ -137,8 +119,6 @@ const runSync = async (userId: ObjectId, deps: SyncDependencies): Promise<SyncRe
   const syncedAt = new Date();
   const statusText = `OK — synced ${metricsRows.length} day(s)`;
 
-  // One timestamp for both the Notion control panel and the Mongo config row.
-  await recordOutcomeOnControlPanel(deps, statusText, syncedAt.toISOString());
   await persistSyncStatus(userId, statusText, syncedAt);
 
   return {
@@ -152,19 +132,22 @@ const runSync = async (userId: ObjectId, deps: SyncDependencies): Promise<SyncRe
 // The single entry point for every trigger (manual, cron, webhook). Acquires the
 // per-user Mongo lock, runs the sync, and always releases the lock — so an error
 // (or the "already running" race) can never wedge a user.
-export const syncAnalyticsForUser = async (userId: ObjectId): Promise<SyncResult> => {
+export const syncAnalyticsForUser = async (
+  userId: ObjectId,
+  trigger: SyncTrigger,
+): Promise<SyncResult> => {
   const deps = await buildSyncDependencies(userId);
 
   await acquireSyncLock(userId);
 
   try {
-    return await runSync(userId, deps);
+    const result = await runSync(userId, deps);
+    await recordSyncRun({ userId, status: 'success', trigger, ...result });
+    return result;
   } catch (error) {
-    const failedAt = new Date();
-    const statusText = `Error — ${toErrorMessage(error)}`;
-
-    await recordOutcomeOnControlPanel(deps, statusText, failedAt.toISOString()).catch(() => undefined);
-    await persistSyncStatus(userId, statusText, failedAt).catch(() => undefined);
+    const message = toErrorMessage(error);
+    await persistSyncStatus(userId, `Error — ${message}`, new Date()).catch(() => undefined);
+    await recordSyncRun({ userId, status: 'error', trigger, error: message }).catch(() => undefined);
 
     throw error;
   } finally {

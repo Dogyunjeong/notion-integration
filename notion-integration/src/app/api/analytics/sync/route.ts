@@ -21,7 +21,7 @@ export async function POST() {
   }
 
   try {
-    const result = await syncAnalyticsForUser(userId);
+    const result = await syncAnalyticsForUser(userId, 'manual');
     return NextResponse.json(result);
   } catch (error) {
     if (error instanceof SyncAlreadyRunningError) {

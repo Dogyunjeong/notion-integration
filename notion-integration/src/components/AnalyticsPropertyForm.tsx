@@ -8,9 +8,32 @@ interface Props {
 }
 
 export function AnalyticsPropertyForm({ currentPropertyId, onSaved }: Props) {
-  const [value, setValue] = useState(currentPropertyId ?? '');
+  const [value, setValue] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  // Once a property is saved it is fixed — to change it the user will remove the
+  // Google connection (coming soon). Show it read-only with no save action.
+  if (currentPropertyId) {
+    return (
+      <>
+        <div className="field">
+          <label htmlFor="ga4-property">GA4 property id</label>
+          <input
+            id="ga4-property"
+            className="input"
+            style={{ maxWidth: 280 }}
+            value={currentPropertyId}
+            disabled
+            readOnly
+          />
+        </div>
+        <p className="muted">
+          To change the property, remove the Google connection (coming soon).
+        </p>
+      </>
+    );
+  }
 
   async function onSave() {
     setSaving(true);

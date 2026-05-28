@@ -26,21 +26,48 @@ import {
   thumbnailPromptTemplate,
 } from './promptTemplates';
 import { claimCommand, releaseCommand } from './commandGuard';
+import { recordGeneration } from './generationHistory';
 
 // Each command differs only in how it shapes the prompt, the image size, and
-// where the result is attached. The three placement functions share the same
-// (client, pageId, fileUploadId) signature, so one table describes every command.
+// where the result is attached. `attach` receives the command block id so the
+// body-image commands can place the image at the command's position; the
+// icon/cover commands ignore it.
+type AttachContext = {
+  client: RawNotionClient;
+  pageId: string;
+  fileUploadId: string;
+  commandBlockId: string;
+};
+
 type CommandSpec = {
   buildPrompt: (description: string) => string;
   size: ImageSize;
-  attach: (client: RawNotionClient, pageId: string, fileUploadId: string) => Promise<void>;
+  attach: (ctx: AttachContext) => Promise<void>;
 };
 
 const COMMAND_SPEC: Record<CommandType, CommandSpec> = {
-  'page-icon': { buildPrompt: iconPromptTemplate, size: '1024x1024', attach: setPageIcon },
-  icon: { buildPrompt: iconPromptTemplate, size: '1024x1024', attach: appendImageBlock },
-  image: { buildPrompt: imagePromptTemplate, size: '1024x1024', attach: appendImageBlock },
-  thumbnail: { buildPrompt: thumbnailPromptTemplate, size: '1536x1024', attach: setPageCover },
+  'page-icon': {
+    buildPrompt: iconPromptTemplate,
+    size: '1024x1024',
+    attach: ({ client, pageId, fileUploadId }) => setPageIcon(client, pageId, fileUploadId),
+  },
+  icon: {
+    buildPrompt: iconPromptTemplate,
+    size: '1024x1024',
+    attach: ({ client, pageId, fileUploadId, commandBlockId }) =>
+      appendImageBlock(client, pageId, fileUploadId, commandBlockId),
+  },
+  image: {
+    buildPrompt: imagePromptTemplate,
+    size: '1024x1024',
+    attach: ({ client, pageId, fileUploadId, commandBlockId }) =>
+      appendImageBlock(client, pageId, fileUploadId, commandBlockId),
+  },
+  thumbnail: {
+    buildPrompt: thumbnailPromptTemplate,
+    size: '1536x1024',
+    attach: ({ client, pageId, fileUploadId }) => setPageCover(client, pageId, fileUploadId),
+  },
 };
 
 async function runCommand(
@@ -51,7 +78,7 @@ async function runCommand(
   const spec = COMMAND_SPEC[command.type];
   const image = await generateImage(spec.buildPrompt(command.prompt), spec.size);
   const fileUploadId = await uploadImageToNotion(client, image);
-  await spec.attach(client, pageId, fileUploadId);
+  await spec.attach({ client, pageId, fileUploadId, commandBlockId: command.blockId });
 }
 
 async function deleteCommandBlockWithRetry(
@@ -83,9 +110,25 @@ async function handleCommand(
   } catch (error) {
     // Nothing was attached yet — release so the user can retry by editing.
     console.error(`Image generation failed for block ${command.blockId}:`, error);
+    await recordGeneration({
+      userId,
+      command: command.type,
+      prompt: command.prompt,
+      pageId,
+      status: 'failed',
+      error: error instanceof Error ? error.message : String(error),
+    });
     await releaseCommand(command.blockId);
     return;
   }
+
+  await recordGeneration({
+    userId,
+    command: command.type,
+    prompt: command.prompt,
+    pageId,
+    status: 'success',
+  });
 
   // The image is attached. Remove the command line. If deletion ultimately
   // fails we KEEP the claim (do not release) so a later webhook can never

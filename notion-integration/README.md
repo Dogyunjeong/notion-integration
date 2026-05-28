@@ -64,7 +64,7 @@ Both products' Notion connections are configured in the UI: paste an internal-in
 
 | Variable | Purpose |
 | --- | --- |
-| `OPENAI_API_KEY` | Optional fallback for emoji image generation; prefer setting it at `/emoji/settings` (DB value wins) |
+| `OPENAI_API_KEY` | Required for emoji image generation (`gpt-image-2`) |
 | `ANALYTICS_CRON_SECRET` | Bearer secret guarding `POST /api/analytics/cron` |
 
 ---
@@ -75,11 +75,8 @@ Create **two** Notion **internal** integrations at https://www.notion.so/my-inte
 
 1. **Type:** Internal integration. Copy its **Internal Integration Token** (starts with `ntn_`).
 2. **Capabilities:** emoji needs read/update content + insert content (file upload, icons/covers); analytics needs read/update content (databases). Share the relevant pages/databases with the integration.
-3. **Connect it in the app:** open the product page (`/emoji` or `/analytics`), paste the token into **Access token** → **Connect**. The app validates it via `GET /users/me` and stores it encrypted (capturing the workspace for webhook routing). Use **Verify connection** anytime to re-check it.
-4. **Webhook:** in the integration's webhook settings, add the URL shown in the app:
-   - Emoji: `{APP_BASE_URL}/api/emoji/webhook` (subscribe to `page.content_updated`)
-   - Analytics: `{APP_BASE_URL}/api/analytics/webhook`
-   Notion sends a one-time **verification token** to that URL; the app surfaces it in the connection panel. Copy it into Notion's "Verify" form, then click **Use → Save webhook secret** in the app to store it on the connection. The panel then shows "Secret saved" and the time of the last received event.
+3. **Connect it in the app:** open the product page (`/emoji` or `/analytics`), paste the token into **Access token** → **Connect**. The app validates it via `GET /users/me` and stores it encrypted (capturing the workspace). Use **Verify connection** anytime to re-check it.
+4. **Webhook (emoji only):** in the emoji integration's webhook settings, add `{APP_BASE_URL}/api/emoji/webhook` and subscribe to `page.content_updated`. Notion sends a one-time **verification token** to that URL; the panel surfaces it (copy it into Notion's "Verify" form), and the app captures + stores it automatically. The panel then shows "Secret captured" and the time of the last received event. **Analytics needs no webhook** — its control panel lives in the app.
 
 ## Setting up Google Analytics access (service account)
 
@@ -92,9 +89,9 @@ Create **two** Notion **internal** integrations at https://www.notion.so/my-inte
 
 ## Using Notion Emoji
 
-1. Go to **`/emoji/settings`** → enter your **OpenAI API Key** → Save. (Write-only; status shows "set".)
+1. Set `OPENAI_API_KEY` in `.env.local` (used for `gpt-image-2`).
 2. On **`/emoji`**, paste your Notion integration **access token** → **Connect** (then **Verify connection** to confirm).
-3. Add the webhook URL `{APP_BASE_URL}/api/emoji/webhook` in your Notion integration, copy the verification token shown in the panel into Notion's Verify form, then **Use → Save webhook secret**.
+3. Add the webhook URL `{APP_BASE_URL}/api/emoji/webhook` in your Notion integration (copy it with the button), select the shown events, and complete Notion's Verify step — the verification token is captured automatically and appears in the panel.
 4. In a page in that workspace, type one of these on its own line:
 
    | Command | Effect |
@@ -109,15 +106,15 @@ Create **two** Notion **internal** integrations at https://www.notion.so/my-inte
 
 ## Using Notion Analytics
 
-1. Go to **`/analytics`** → step 1: paste your analytics Notion **access token** → **Connect** (and set the webhook secret as above).
+1. Go to **`/analytics`** → step 1: paste your analytics Notion **access token** → **Connect** (no webhook needed for analytics).
 2. Step 2: paste your **service-account JSON** and grant the shown `client_email` Viewer on your GA4 property. Step 3: enter the numeric **GA4 property id**.
-3. Click **Set up databases** with a parent page ID — this creates the metrics + control-panel databases in your workspace.
-4. Click **Sync now** to pull GA4 metrics and upsert daily rows; the page shows created/updated/unchanged counts and last-sync status.
+3. Click **Set up database** with a parent page ID — this creates the metrics database in your workspace.
+4. The **Control panel** (step 5, in-app) shows the database, lookback, property, last-sync status, a **Sync now** button, and a **sync history** table. Click Sync now to pull GA4 metrics and upsert daily rows.
 5. **Automatic sync** runs hourly (on the long-running server). You can also trigger a fan-out for all users from an external scheduler:
    ```bash
    curl -X POST {APP_BASE_URL}/api/analytics/cron -H "Authorization: Bearer $ANALYTICS_CRON_SECRET"
    ```
-   The Notion control-panel "Run sync now" checkbox also triggers a sync via the webhook.
+   Every run (manual or cron) is recorded in the in-app sync history.
 
 ---
 
@@ -139,7 +136,7 @@ MongoDB lifecycle: `docker compose up -d` (start), `docker compose down` (stop),
 
 - **Auth:** email + password (bcrypt) with a signed JWT session cookie (`lib/auth`). Intentionally simple and isolated so it can be swapped for a managed auth service later. `middleware.ts` guards `/emoji` and `/analytics`.
 - **Notion connection:** a pasted internal-integration token, validated via `GET /users/me` (which yields the `workspace_id` used for webhook routing) and stored per user in `notionConnections`. Shared logic lives in `lib/notion/connection.ts`; the `NotionConnectionPanel` component drives both products.
-- **Storage:** native MongoDB driver. Per-user `notionConnections` / `googleConnections` / `analyticsConfig`, a global `emojiConfig` singleton (OpenAI key), a `webhookHandshakes` store for the latest verification token per product, plus a Mongo-backed emoji dedup guard and analytics sync lock (safe across restarts/instances). Token fields are encrypted with `lib/crypto/secretBox`.
+- **Storage:** native MongoDB driver. Per-user `notionConnections` / `googleConnections` / `analyticsConfig`, a `webhookHandshakes` store for the latest verification token per product, plus a Mongo-backed emoji dedup guard and analytics sync lock (safe across restarts/instances). Token fields are encrypted with `lib/crypto/secretBox`.
 - **Webhooks:** raw-body HMAC verification using each connection's own secret; events route to the right user by Notion `workspace_id`. The handler acks `200` fast and processes in the background (suited to a long-running Node host).
 - **Cron:** `instrumentation.ts` starts an hourly `node-cron` that calls the secret-guarded `/api/analytics/cron` route (keeps the GA SDK out of the instrumentation bundle).
 
@@ -147,14 +144,14 @@ MongoDB lifecycle: `docker compose up -d` (start), `docker compose down` (stop),
 
 ```
 src/
-  app/                 # pages (/, /login, /signup, /emoji, /emoji/settings, /analytics) + api routes
+  app/                 # pages (/, /login, /signup, /emoji, /analytics) + api routes
   components/          # client components (forms, dashboards)
   lib/
     auth/              # password, session, jwt
     crypto/            # field-level encryption
     db/                # mongo client + typed collections + ensureIndexes
     notion/            # raw client (emoji) + SDK client (analytics) + connection + webhook helpers
-    emoji/             # commands, image gen, dedup guard, OpenAI-key config
+    emoji/             # commands, image gen, dedup guard
     analytics/         # GA fetch, upsert, sync, cron, setup, service-account creds
   models/types.ts      # MongoDB document types
   instrumentation.ts   # boot hook: ensure indexes + start cron
@@ -172,7 +169,7 @@ Built for a **long-running Node host** (`npm run build && npm start`) so backgro
 
 - **"Access token is invalid":** the pasted token is wrong or the integration lacks page access — recheck the token and share the pages/databases with the integration.
 - **Webhook events ignored:** make sure you saved the **webhook secret** on the connection (panel shows "Secret saved") and that the integration's webhook URL points at this app. The panel's "last event received" confirms delivery.
-- **No image generated:** ensure the OpenAI key is set in `/emoji/settings` and has `gpt-image-2` access.
+- **No image generated:** ensure `OPENAI_API_KEY` is set in `.env.local` (restart `npm run dev` after changing it) and has `gpt-image-2` access.
 - **GA sync `PERMISSION_DENIED`:** grant the service account's `client_email` (shown in step 2) Viewer on the GA4 property, and confirm the GA4 property id is the numeric id (not `G-XXXX`).
 - **DB connection errors:** confirm `docker compose ps` shows MongoDB healthy and `MONGODB_URI` matches.
 ```

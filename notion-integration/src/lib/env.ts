@@ -12,14 +12,6 @@ function required(key: string): string {
   return value;
 }
 
-function optional(key: string): string | undefined {
-  const value = process.env[key];
-  if (value === undefined || value.trim() === '') {
-    return undefined;
-  }
-  return value;
-}
-
 export const env = {
   mongoUri: (): string => required('MONGODB_URI'),
   mongoDb: (): string => process.env.MONGODB_DB?.trim() || 'notion_integration',
@@ -29,7 +21,6 @@ export const env = {
   fieldEncryptionKey: (): string => required('FIELD_ENCRYPTION_KEY'),
 
   openaiApiKey: (): string => required('OPENAI_API_KEY'),
-  openaiApiKeyOptional: (): string | undefined => optional('OPENAI_API_KEY'),
 
   cronSecret: (): string => required('ANALYTICS_CRON_SECRET'),
 };

@@ -2,11 +2,11 @@
 
 import { useCallback, useState } from 'react';
 
+import { AnalyticsControlPanel } from '@/components/AnalyticsControlPanel';
 import { AnalyticsGoogleForm } from '@/components/AnalyticsGoogleForm';
 import { AnalyticsPropertyForm } from '@/components/AnalyticsPropertyForm';
 import { AnalyticsSetupForm } from '@/components/AnalyticsSetupForm';
 import { AnalyticsStepCard } from '@/components/AnalyticsStepCard';
-import { AnalyticsSyncPanel } from '@/components/AnalyticsSyncPanel';
 import { NotionConnectionPanel } from '@/components/NotionConnectionPanel';
 import type { AnalyticsStatus } from '@/app/api/analytics/status/route';
 
@@ -37,9 +37,14 @@ export function AnalyticsDashboard({ initialStatus }: AnalyticsDashboardProps) {
         step={1}
         title="Connect Notion"
         done={status.notionConnected}
-        description="Paste your Notion internal integration token, then add and verify the webhook."
+        description="Paste your Notion internal integration token so the sync can write to your metrics database."
       >
-        <NotionConnectionPanel product="analytics" bare onChange={() => void refreshStatus()} />
+        <NotionConnectionPanel
+          product="analytics"
+          bare
+          webhook={false}
+          onChange={() => void refreshStatus()}
+        />
       </AnalyticsStepCard>
 
       <AnalyticsStepCard
@@ -86,16 +91,19 @@ export function AnalyticsDashboard({ initialStatus }: AnalyticsDashboardProps) {
 
       <AnalyticsStepCard
         step={5}
-        title="Sync now"
+        title="Control panel"
         done={status.lastSyncedAt !== null}
-        description="Pull the latest GA4 metrics into Notion. After setup, the sync also runs hourly and from the Notion control panel."
+        description="Your databases, sync settings, and the manual sync trigger. The sync also runs hourly and from the Notion control panel."
       >
-        <AnalyticsSyncPanel
-          ready={readyToSync}
-          lastSyncedAt={status.lastSyncedAt}
-          lastSyncStatus={status.lastSyncStatus}
-          onSynced={() => void refreshStatus()}
-        />
+        {status.databasesSetUp ? (
+          <AnalyticsControlPanel
+            status={status}
+            ready={readyToSync}
+            onSynced={() => void refreshStatus()}
+          />
+        ) : (
+          <p className="muted">Set up the databases first to use the control panel.</p>
+        )}
       </AnalyticsStepCard>
     </>
   );
