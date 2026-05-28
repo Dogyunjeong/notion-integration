@@ -3,10 +3,14 @@
  * Each per-product route file is a thin re-export so emoji and analytics stay in
  * sync without duplicated logic.
  */
+import type { ObjectId } from 'mongodb';
 import { NextResponse } from 'next/server';
 
 import { authUserId } from '@/lib/auth/apiAuth';
+import { clearAnalyticsData } from '@/lib/analytics/reset';
+import { clearEmojiData } from '@/lib/emoji/reset';
 import {
+  clearWebhookSecret,
   disconnectNotion,
   getConnectionStatus,
   InvalidNotionTokenError,
@@ -14,6 +18,18 @@ import {
   verifyNotionConnection,
 } from '@/lib/notion/connection';
 import type { Product } from '@/models/types';
+
+// "Disconnect" is a full reset: it removes the connection, the webhook secret,
+// and all the product's stored data so the user can start over.
+async function resetProduct(userId: ObjectId, product: Product): Promise<void> {
+  await disconnectNotion(userId, product);
+  await clearWebhookSecret(product);
+  if (product === 'emoji') {
+    await clearEmojiData(userId);
+  } else {
+    await clearAnalyticsData(userId);
+  }
+}
 
 async function readField(req: Request, key: string): Promise<string> {
   const body = (await req.json().catch(() => null)) as Record<string, unknown> | null;
@@ -55,7 +71,7 @@ export function connectionHandlers(product: Product) {
     async DELETE() {
       const auth = await authUserId();
       if ('response' in auth) return auth.response;
-      await disconnectNotion(auth.userId, product);
+      await resetProduct(auth.userId, product);
       return NextResponse.json({ ok: true });
     },
   };

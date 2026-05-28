@@ -133,6 +133,16 @@ export function NotionConnectionPanel({ product, bare = false, webhook = true, o
     }
   }
 
+  async function disconnect() {
+    const confirmed = window.confirm(
+      'This clears the connection, the webhook secret, and all of this product’s data. Continue?',
+    );
+    if (!confirmed) {
+      return;
+    }
+    await call(base, { method: 'DELETE' }, 'Disconnected and cleared.');
+  }
+
   const wrap = (children: ReactNode) =>
     bare ? <>{children}</> : <div className="card">{children}</div>;
 
@@ -157,11 +167,7 @@ export function NotionConnectionPanel({ product, bare = false, webhook = true, o
             <button className="btn secondary" onClick={verify} disabled={busy}>
               Verify connection
             </button>
-            <button
-              className="btn ghost"
-              onClick={() => void call(base, { method: 'DELETE' }, 'Disconnected.')}
-              disabled={busy}
-            >
+            <button className="btn ghost" onClick={() => void disconnect()} disabled={busy}>
               Disconnect
             </button>
           </div>

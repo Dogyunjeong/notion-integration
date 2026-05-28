@@ -188,3 +188,8 @@ export async function getWebhookSecret(product: Product): Promise<string | undef
   const handshake = await handshakes.findOne({ _id: product });
   return handshake ? decryptSecret(handshake.verificationToken) : undefined;
 }
+
+export async function clearWebhookSecret(product: Product): Promise<void> {
+  const handshakes = await webhookHandshakesCollection();
+  await handshakes.deleteOne({ _id: product });
+}
