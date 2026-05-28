@@ -1,5 +1,6 @@
 import type { BetaAnalyticsDataClient } from '@google-analytics/data';
 import type { ActiveUsersByDate } from '../domain/metrics-row';
+import { debugLog } from '../config/debug-log';
 
 // Order matters: rows are mapped back by this index below.
 const REPORT_METRIC_NAMES = [
@@ -33,6 +34,13 @@ export const fetchActiveUsersByDate = async (
   ga4PropertyId: string,
   lookbackDays: number,
 ): Promise<ActiveUsersByDate[]> => {
+  debugLog('GA4 runReport request', {
+    property: `properties/${ga4PropertyId}`,
+    startDate: `${lookbackDays}daysAgo`,
+    endDate: 'today',
+    metrics: REPORT_METRIC_NAMES,
+  });
+
   const [response] = await analyticsDataClient.runReport({
     property: `properties/${ga4PropertyId}`,
     dateRanges: [{ startDate: `${lookbackDays}daysAgo`, endDate: 'today' }],
@@ -42,6 +50,12 @@ export const fetchActiveUsersByDate = async (
   });
 
   const rows = response.rows ?? [];
+
+  debugLog('GA4 runReport response', {
+    rowCount: rows.length,
+    firstDate: rows[0]?.dimensionValues?.[0]?.value,
+    lastDate: rows[rows.length - 1]?.dimensionValues?.[0]?.value,
+  });
 
   return rows.map((row) => {
     const gaDate = row.dimensionValues?.[0]?.value ?? '';

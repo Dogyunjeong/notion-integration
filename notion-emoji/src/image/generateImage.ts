@@ -17,13 +17,20 @@ const openai = new OpenAI({
 });
 
 const IMAGE_MODEL = 'gpt-image-2';
-const IMAGE_SIZE = '1024x1024';
 
-export async function generateImage(prompt: string): Promise<Buffer> {
+// Square suits a page icon or a body illustration; landscape suits a page cover
+// banner. Callers pick the shape that fits where the image will be attached.
+export type ImageSize = '1024x1024' | '1536x1024';
+const DEFAULT_IMAGE_SIZE: ImageSize = '1024x1024';
+
+export async function generateImage(
+  prompt: string,
+  size: ImageSize = DEFAULT_IMAGE_SIZE,
+): Promise<Buffer> {
   const response = await openai.images.generate({
     model: IMAGE_MODEL,
     prompt,
-    size: IMAGE_SIZE,
+    size,
     n: 1,
   });
 

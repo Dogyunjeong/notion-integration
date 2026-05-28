@@ -1,7 +1,7 @@
 import { loadServiceConfig } from './config/env';
-import { createAnalyticsDataClient } from './google-analytics/analytics-data-client';
+import { createAnalyticsDataClient, readServiceAccountEmail } from './google-analytics/analytics-data-client';
 import { createNotionClient } from './notion/notion-client';
-import { runSyncSafely, type SyncDependencies } from './sync/sync-analytics-to-notion';
+import type { SyncDependencies } from './sync/sync-analytics-to-notion';
 import { createApp } from './server/create-app';
 import { startHourlySyncCron } from './scheduler/start-hourly-sync-cron';
 
@@ -29,13 +29,16 @@ const main = async (): Promise<void> => {
   app.listen(config.port, () => {
     console.log(`notion-analytics listening on http://localhost:${config.port}`);
     console.log('  webhook endpoint: POST /webhooks/notion');
+    console.log(`  GA4 property: ${config.ga4PropertyId}`);
+    // Printed every boot: if a sync fails with PERMISSION_DENIED, this is the
+    // exact identity to grant Viewer on the GA4 property (Admin → Property
+    // Access Management).
+    console.log(`  GA4 service account: ${readServiceAccountEmail(config.googleCredentialsPath)}`);
   });
 
+  // Runs one sync immediately on boot, then schedules the hourly refresh.
   startHourlySyncCron(deps);
-  console.log('Hourly sync scheduled (cron: 0 * * * *).');
-
-  // Sync once on boot so the dashboard always has fresh data for a demo.
-  await runSyncSafely(deps, 'startup');
+  console.log('Sync running now, then hourly (cron: 0 * * * *).');
 };
 
 main().catch((error: unknown) => {

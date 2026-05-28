@@ -5,37 +5,42 @@
  * duplicate webhooks never regenerate the same image — see ../dedup/commandGuard.
  */
 import { parseCommand } from './parseCommand.js';
-import type { ParsedCommand } from './commandTypes.js';
+import type { CommandType, ParsedCommand } from './commandTypes.js';
 import { fetchPageBlocks } from '../notion/fetchPageBlocks.js';
 import { uploadImageToNotion } from '../notion/uploadImageToNotion.js';
 import { setPageIcon } from '../notion/setPageIcon.js';
+import { setPageCover } from '../notion/setPageCover.js';
 import { appendImageBlock } from '../notion/appendImageBlock.js';
 import { deleteCommandBlock } from '../notion/deleteCommandBlock.js';
-import { generateImage } from '../image/generateImage.js';
-import { iconPromptTemplate, imagePromptTemplate } from '../image/promptTemplates.js';
+import { generateImage, type ImageSize } from '../image/generateImage.js';
+import {
+  iconPromptTemplate,
+  imagePromptTemplate,
+  thumbnailPromptTemplate,
+} from '../image/promptTemplates.js';
 import { claimCommand, releaseCommand } from '../dedup/commandGuard.js';
 
-async function attachIcon(pageId: string, prompt: string): Promise<void> {
-  const image = await generateImage(iconPromptTemplate(prompt));
-  const fileUploadId = await uploadImageToNotion(image);
-  await setPageIcon(pageId, fileUploadId);
-}
+// Each command differs only in how it shapes the prompt, the image size, and
+// where the result is attached. The three placement functions share the same
+// (pageId, fileUploadId) signature, so one table describes every command.
+type CommandSpec = {
+  buildPrompt: (description: string) => string;
+  size: ImageSize;
+  attach: (pageId: string, fileUploadId: string) => Promise<void>;
+};
 
-async function attachImageBlock(pageId: string, prompt: string): Promise<void> {
-  const image = await generateImage(imagePromptTemplate(prompt));
-  const fileUploadId = await uploadImageToNotion(image);
-  await appendImageBlock(pageId, fileUploadId);
-}
+const COMMAND_SPEC: Record<CommandType, CommandSpec> = {
+  'page-icon': { buildPrompt: iconPromptTemplate, size: '1024x1024', attach: setPageIcon },
+  icon: { buildPrompt: iconPromptTemplate, size: '1024x1024', attach: appendImageBlock },
+  image: { buildPrompt: imagePromptTemplate, size: '1024x1024', attach: appendImageBlock },
+  thumbnail: { buildPrompt: thumbnailPromptTemplate, size: '1536x1024', attach: setPageCover },
+};
 
 async function runCommand(pageId: string, command: ParsedCommand): Promise<void> {
-  switch (command.type) {
-    case 'icon':
-      await attachIcon(pageId, command.prompt);
-      return;
-    case 'image':
-      await attachImageBlock(pageId, command.prompt);
-      return;
-  }
+  const spec = COMMAND_SPEC[command.type];
+  const image = await generateImage(spec.buildPrompt(command.prompt), spec.size);
+  const fileUploadId = await uploadImageToNotion(image);
+  await spec.attach(pageId, fileUploadId);
 }
 
 async function deleteCommandBlockWithRetry(blockId: string): Promise<void> {

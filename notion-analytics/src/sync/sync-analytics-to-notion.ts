@@ -3,6 +3,7 @@ import type { Client } from '@notionhq/client';
 import { fetchActiveUsersByDate } from '../google-analytics/fetch-active-users-report';
 import { upsertMetricsRows } from '../notion/upsert-metrics-rows';
 import { findControlPanelPageId, writeSyncOutcome } from '../notion/control-panel';
+import { debugLog } from '../config/debug-log';
 
 export interface SyncDependencies {
   readonly analyticsDataClient: BetaAnalyticsDataClient;
@@ -61,12 +62,21 @@ export const syncAnalyticsToNotion = async (deps: SyncDependencies): Promise<Syn
   isSyncing = true;
 
   try {
+    debugLog('sync starting', {
+      ga4PropertyId: deps.ga4PropertyId,
+      syncLookbackDays: deps.syncLookbackDays,
+      metricsDataSourceId: deps.metricsDataSourceId,
+      controlDataSourceId: deps.controlDataSourceId,
+    });
+
     const metricsRows = await fetchActiveUsersByDate(
       deps.analyticsDataClient,
       deps.ga4PropertyId,
       deps.syncLookbackDays,
     );
     const upsertSummary = await upsertMetricsRows(deps.notion, deps.metricsDataSourceId, metricsRows);
+
+    debugLog('upsert complete', { ...upsertSummary });
 
     // One timestamp for both the structured "Last synced at" and the status text.
     await recordOutcomeOnControlPanel(deps, `OK — synced ${metricsRows.length} day(s)`, new Date().toISOString());

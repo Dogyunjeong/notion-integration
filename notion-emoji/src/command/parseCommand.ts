@@ -1,5 +1,5 @@
 /**
- * Detects whether a paragraph block contains an /icon-gen or /img-gen command
+ * Detects whether a paragraph block contains an /icon-gen or /image-gen command
  * and extracts the description after the prefix. Returns null for anything that
  * isn't a command (including a prefix with no description).
  */
@@ -27,15 +27,10 @@ function blockPlainText(block: NotionBlock): string {
 
 function matchCommandType(text: string): CommandType | null {
   const trimmed = text.trimStart();
+  const entries = Object.entries(COMMAND_PREFIX) as [CommandType, string][];
+  const match = entries.find(([, prefix]) => trimmed.startsWith(`${prefix} `));
 
-  if (trimmed.startsWith(`${COMMAND_PREFIX.icon} `)) {
-    return 'icon';
-  }
-  if (trimmed.startsWith(`${COMMAND_PREFIX.image} `)) {
-    return 'image';
-  }
-
-  return null;
+  return match?.[0] ?? null;
 }
 
 export function parseCommand(block: NotionBlock): ParsedCommand | null {
