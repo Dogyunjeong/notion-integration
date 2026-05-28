@@ -68,13 +68,15 @@ export default async function EmojiPage() {
           </table>
         </div>
 
-        {connected ? (
-          <div className="card" style={{ marginTop: 20 }}>
-            <h2>Test a page</h2>
-            <p>Paste a Notion page ID to run the commands on it right now.</p>
+        <div className="card" style={{ marginTop: 20 }}>
+          <h2>Run on this page</h2>
+          <p>Paste a Notion page ID to run the commands on it right now.</p>
+          {connected ? (
             <EmojiTestForm />
-          </div>
-        ) : null}
+          ) : (
+            <p className="muted">Connect your Notion workspace above to run commands on a page.</p>
+          )}
+        </div>
 
         <EmojiGenerationHistory />
       </div>
