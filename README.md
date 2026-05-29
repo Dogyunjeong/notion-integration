@@ -32,6 +32,16 @@ I focused more on the UX of connecting the integration and making users able to 
 
 This was one of my biggest friction points whenever I used third-party services. I often wished they guided users with better UI and more detailed steps.
 
+### Caveats
+
+- Simple email login
+  - I used simple email login mainly to demonstrate user-level isolation.
+  - I did not implement OAuth because it would add extra setup effort for this PoC.
+
+- Simple cron job and Cloudflare Tunnel
+  - I used a simple cron job and Cloudflare Tunnel for the demo environment.
+  - For a production deployment, this would need a more robust setup, but I intentionally kept it lightweight to focus on the core integration flow.
+
 ## UX I Wanted to Highlight
 
 ### Connecting steps
