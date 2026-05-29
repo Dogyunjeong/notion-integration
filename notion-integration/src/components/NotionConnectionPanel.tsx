@@ -1,5 +1,6 @@
 'use client';
 
+import { useRouter } from 'next/navigation';
 import { type ReactNode, useCallback, useEffect, useState } from 'react';
 
 import { WebhookEventsGuide } from '@/components/WebhookEventsGuide';
@@ -34,6 +35,7 @@ interface Props {
 }
 
 export function NotionConnectionPanel({ product, bare = false, webhook = true, onChange }: Props) {
+  const router = useRouter();
   const base = `/api/${product}/connection`;
   const [status, setStatus] = useState<Status | null>(null);
   const [token, setToken] = useState('');
@@ -100,6 +102,9 @@ export function NotionConnectionPanel({ product, bare = false, webhook = true, o
       }
       await load();
       onChange?.();
+      // Re-render the server component so server-computed gates (e.g. the emoji
+      // "Run on this page" form) reflect the new connection state immediately.
+      router.refresh();
       return data;
     } catch {
       setNotice({ kind: 'error', text: 'Network error.' });
