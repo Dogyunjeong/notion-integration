@@ -8,7 +8,6 @@ dist/
 .env.local
 secrets/
 *-service-account.json
-
-# Logs / OS
-*.log
-.DS_Store
+# Service-account / credential key folders (any depth)
+keys/
+key/
